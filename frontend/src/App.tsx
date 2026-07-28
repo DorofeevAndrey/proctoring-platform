@@ -1,12 +1,26 @@
 import { useEffect, useState } from 'react'
 import { fetchCreateUsers } from './api/createUser'
 import keycloak from './keycloak'
+import AdminPage from './pages/AdminPage/AdminPage'
+import UserPage from './pages/UserPage/UserPage'
+import LogoutButton from './components/LogoutButton/LogoutButton'
 import './App.css'
+
+type UserData = {
+  id: number
+  keycloak_id: string
+  username: string
+  first_name?: string | null
+  last_name?: string | null
+  email?: string | null
+  role: string
+}
 
 function App() {
   const [ready, setReady] = useState(false)
+  const [userData, setUserData] = useState<UserData | null>(null)
   const [authenticated, setAuthenticated] = useState(false)
-  const [username, setUsername] = useState('')
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     keycloak
@@ -17,39 +31,54 @@ function App() {
       .then(async (auth) => {
         setAuthenticated(auth)
         if (auth) {
-          setUsername(keycloak.tokenParsed?.preferred_username || 'user')
-          console.log(keycloak.token)
-          localStorage
           try {
             const data = await fetchCreateUsers()
-            console.log(data)
-          } catch (error) {
-            console.error('Failed to fetch protected data', error)
+            setUserData(data)
+          } catch (fetchError) {
+            console.error('Failed to sync user with backend', fetchError)
+            setError('Не удалось получить профиль пользователя с сервера.')
           }
         }
         setReady(true)
       })
-      .catch((error) => {
-        console.error('Keycloak init failed', error)
+      .catch((authError) => {
+        console.error('Keycloak init failed', authError)
+        setError('Ошибка авторизации.')
         setReady(true)
       })
   }, [])
 
+  const username = userData?.username || keycloak.tokenParsed?.preferred_username || keycloak.tokenParsed?.name || 'user'
+  const role = userData?.role ?? 'employee'
+  const isAdmin = role === 'admin'
+
   if (!ready) {
-    return <div>Проверяем авторизацию...</div>
+    return <div className="loading-state">Проверяем авторизацию...</div>
   }
 
   if (!authenticated) {
-    return <div>Перенаправляем в Keycloak...</div>
+    return <div className="loading-state">Перенаправляем в Keycloak...</div>
   }
 
-  return (
-    <div style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
-      <h1>Proctoring Platform</h1>
-      <p>Пользователь авторизован.</p>
-      <p>Добро пожаловать, {username}</p>
-      <button onClick={() => keycloak.logout()}>Выйти</button>
+  // if (error) {
+  //   return <div className="error-state">{error}</div>
+  // }
 
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div>
+          <p className="app-label">Proctoring Platform</p>
+          <h1 className="app-title">Добро пожаловать, {username}</h1>
+        </div>
+        <LogoutButton onClick={() => keycloak.logout()} />
+      </header>
+
+      {isAdmin ? (
+        <AdminPage username={username} role={role} />
+      ) : (
+        <UserPage username={username} role={role} />
+      )}
     </div>
   )
 }
